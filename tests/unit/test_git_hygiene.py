@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,7 +14,6 @@ from bernstein.core.git_hygiene import (
     _clean_stale_runtime,
     _clean_stale_worktrees,
     _delete_merged_agent_branches,
-    _drop_stale_stashes,
     run_hygiene,
 )
 
@@ -189,16 +189,37 @@ def test_non_agent_branches_are_ignored(tmp_path: Path) -> None:
     assert len(mock_run_git.call_args_list) == 1
 
 
-def test_drop_stale_stashes_counts_entries_and_clears_when_present(tmp_path: Path) -> None:
-    """_drop_stale_stashes returns stash count and clears the stash list."""
-    with patch(
-        "bernstein.core.git_hygiene.run_git",
-        side_effect=[GitResult(0, "stash@{0}: WIP\nstash@{1}: WIP\n", ""), GitResult(0, "", "")],
-    ) as mock_run_git:
-        dropped = _drop_stale_stashes(tmp_path)
+def test_run_hygiene_full_preserves_user_stashes(tmp_path: Path) -> None:
+    """run_hygiene(full=True) must leave existing git stashes untouched."""
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Test User"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    (tmp_path / "a.txt").write_text("initial\n", encoding="utf-8")
+    subprocess.run(["git", "add", "a.txt"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+    (tmp_path / "a.txt").write_text("my own work\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "stash", "push", "-m", "my own work"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
 
-    assert dropped == 2
-    assert mock_run_git.call_args_list[1].args[0] == ["stash", "clear"]
+    stats = run_hygiene(tmp_path, full=True)
+
+    stash_list = subprocess.run(["git", "stash", "list"], cwd=tmp_path, check=True, capture_output=True, text=True)
+    assert stats["stash_dropped"] == 0
+    assert "my own work" in stash_list.stdout
 
 
 def test_clean_stale_runtime_removes_pid_files_and_agents_json(tmp_path: Path) -> None:
@@ -220,7 +241,6 @@ def test_run_hygiene_full_accumulates_counts_and_runs_full_cleanup(tmp_path: Pat
     with (
         patch("bernstein.core.git.git_hygiene._clean_stale_worktrees", return_value=2),
         patch("bernstein.core.git.git_hygiene._delete_merged_agent_branches", return_value=(3, 1)),
-        patch("bernstein.core.git.git_hygiene._drop_stale_stashes", return_value=1),
         patch("bernstein.core.git.git_hygiene._clean_stale_runtime") as mock_runtime,
         patch("bernstein.core.git.git_hygiene.run_git", return_value=GitResult(0, "", "")),
     ):
@@ -230,7 +250,7 @@ def test_run_hygiene_full_accumulates_counts_and_runs_full_cleanup(tmp_path: Pat
         "worktrees_cleaned": 2,
         "branches_deleted": 3,
         "branches_skipped": 1,
-        "stash_dropped": 1,
+        "stash_dropped": 0,
     }
     mock_runtime.assert_called_once_with(tmp_path)
 

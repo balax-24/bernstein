@@ -64,6 +64,7 @@ def test_no_server_and_no_agent_is_started(from_seed: bool, tmp_path: Path) -> N
     (tmp_path / ".sdd").mkdir()  # not a first run, so nothing is auto-configured
 
     with (
+        patch("bernstein.core.orchestration.bootstrap._run_git_hygiene") as hygiene,
         patch("bernstein.core.orchestration.bootstrap.preflight_checks") as preflight,
         patch("bernstein.core.orchestration.bootstrap.supervised_server") as server,
         patch("bernstein.core.orchestration.bootstrap._start_spawner") as spawner,
@@ -79,6 +80,7 @@ def test_no_server_and_no_agent_is_started(from_seed: bool, tmp_path: Path) -> N
             bootstrap_from_goal(goal="say hello", workdir=tmp_path, cli="codex")
 
     assert exc.value.code == 3
+    hygiene.assert_not_called()
     preflight.assert_not_called()
     server.assert_not_called()
     spawner.assert_not_called()

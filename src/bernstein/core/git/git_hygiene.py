@@ -181,10 +181,8 @@ def run_hygiene(
     _clean_skip_worktree_files(workdir)
 
     if full:
-        # 5. Drop stale stashes (shutdown only)
-        stats["stash_dropped"] = _drop_stale_stashes(workdir)
-
-        # 6. Clean stale runtime state
+        # 5. Clean stale runtime state (stashes are preserved: Bernstein never
+        # creates them, and git stash clear drops uncommitted user work).
         _clean_stale_runtime(workdir)
 
     total = sum(stats.values())
@@ -438,19 +436,6 @@ def _delete_merged_agent_branches(
             skipped += 1
 
     return deleted, skipped
-
-
-def _drop_stale_stashes(workdir: Path) -> int:
-    """Drop all git stashes (agent work should be committed, not stashed)."""
-    result = run_git(["stash", "list"], workdir, timeout=10)
-    if not result.ok or not result.stdout.strip():
-        return 0
-
-    count = len(result.stdout.strip().splitlines())
-    if count > 0:
-        run_git(["stash", "clear"], workdir, timeout=10)
-        logger.debug("Dropped %d stash(es)", count)
-    return count
 
 
 def _clean_stale_runtime(workdir: Path) -> None:
