@@ -1130,7 +1130,12 @@ def finalize_session_model_call(
     resolved_error = error
     exit_code = getattr(session, "exit_code", None)
     if not resolved_error and not execution_succeeded:
-        abort_reason = getattr(session, "abort_reason", "")
+        raw_abort_reason = getattr(session, "abort_reason", "")
+        abort_reason = (
+            raw_abort_reason.value
+            if hasattr(raw_abort_reason, "value") and isinstance(raw_abort_reason.value, str)
+            else raw_abort_reason
+        )
         abort_detail = getattr(session, "abort_detail", "")
         if isinstance(abort_reason, str) and abort_reason:
             resolved_error = abort_detail if isinstance(abort_detail, str) and abort_detail else abort_reason
